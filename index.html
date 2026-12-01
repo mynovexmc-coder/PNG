@@ -22,6 +22,7 @@
       width: 100vw;
       height: 100vh;
       object-fit: cover;
+      opacity: 0;
       z-index: 1;
     }
     #overlayCanvas {
@@ -40,12 +41,15 @@
 
   <script>
     const OVERLAY_URL = "https://raw.githubusercontent.com/mynovexmc-coder/PNG/refs/heads/main/LICENSE.md";
+    const PIXEL_SIZE = 8; // 1マスの大きさ（CSSピクセル）
 
     const video = document.getElementById("cameraFeed");
     const canvas = document.getElementById("overlayCanvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
     const processedCanvas = document.createElement("canvas");
+    const pixelCanvas = document.createElement("canvas");
+    const pixelCtx = pixelCanvas.getContext("2d");
     let imageReady = false;
 
     async function initCamera() {
@@ -118,6 +122,39 @@
       img.src = OVERLAY_URL;
     }
 
+    function drawPixelatedCamera(w, h) {
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return;
+
+      const lowW = Math.max(1, Math.ceil(w / PIXEL_SIZE));
+      const lowH = Math.max(1, Math.ceil(h / PIXEL_SIZE));
+      if (pixelCanvas.width !== lowW || pixelCanvas.height !== lowH) {
+        pixelCanvas.width = lowW;
+        pixelCanvas.height = lowH;
+      }
+
+      // object-fit: cover と同じように画面いっぱいに広げ、はみ出た部分を中央で切り取る
+      const sourceAspect = video.videoWidth / video.videoHeight;
+      const targetAspect = w / h;
+      let sx = 0, sy = 0, sw = video.videoWidth, sh = video.videoHeight;
+      if (sourceAspect > targetAspect) {
+        sw = video.videoHeight * targetAspect;
+        sx = (video.videoWidth - sw) / 2;
+      } else {
+        sh = video.videoWidth / targetAspect;
+        sy = (video.videoHeight - sh) / 2;
+      }
+
+      pixelCtx.imageSmoothingEnabled = true;
+      pixelCtx.clearRect(0, 0, lowW, lowH);
+      pixelCtx.drawImage(video, sx, sy, sw, sh, 0, 0, lowW, lowH);
+
+      // 小さくした映像を補間せず拡大して、マス目状のドット表現にする
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(pixelCanvas, 0, 0, lowW, lowH, 0, 0, w, h);
+      ctx.restore();
+    }
+
     function render() {
       const dpr = window.devicePixelRatio || 1;
       const w = window.innerWidth;
@@ -131,6 +168,8 @@
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
+
+      drawPixelatedCamera(w, h);
 
       if (imageReady) {
         const imgW = processedCanvas.width;
